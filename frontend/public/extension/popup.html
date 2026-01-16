@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=320, initial-scale=1.0">
+  <title>Audio Capture</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    :root {
+      --background: hsl(220, 20%, 7%);
+      --foreground: hsl(210, 20%, 95%);
+      --card: hsl(220, 18%, 10%);
+      --primary: hsl(200, 85%, 55%);
+      --primary-glow: hsl(200, 85%, 65%);
+      --secondary: hsl(220, 15%, 16%);
+      --muted: hsl(215, 15%, 55%);
+      --destructive: hsl(0, 72%, 55%);
+      --success: hsl(160, 55%, 45%);
+      --border: hsl(220, 15%, 18%);
+      --meter-low: hsl(160, 55%, 45%);
+      --meter-mid: hsl(45, 85%, 55%);
+      --meter-high: hsl(0, 72%, 55%);
+    }
+    
+    body {
+      width: 320px;
+      min-height: 400px;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--background);
+      color: var(--foreground);
+      padding: 16px;
+    }
+    
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    .logo {
+      width: 32px;
+      height: 32px;
+      background: rgba(56, 189, 248, 0.1);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .logo svg {
+      width: 20px;
+      height: 20px;
+      color: var(--primary);
+    }
+    
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    
+    .status-indicators {
+      display: flex;
+      gap: 12px;
+    }
+    
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.2);
+    }
+    
+    .status-dot.active {
+      background: var(--success);
+    }
+    
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 0;
+      gap: 16px;
+    }
+    
+    .timer {
+      font-family: 'SF Mono', 'Monaco', monospace;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      color: var(--muted);
+      transition: color 0.3s;
+    }
+    
+    .timer.recording {
+      color: var(--destructive);
+    }
+    
+    .record-btn {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--primary);
+      box-shadow: 0 0 30px -5px rgba(56, 189, 248, 0.3);
+      transition: all 0.3s ease;
+    }
+    
+    .record-btn:hover {
+      transform: scale(1.05);
+    }
+    
+    .record-btn.recording {
+      background: var(--destructive);
+      box-shadow: 0 0 40px -5px rgba(239, 68, 68, 0.4);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    
+    .record-btn svg {
+      width: 24px;
+      height: 24px;
+      color: var(--background);
+    }
+    
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.05); opacity: 0.8; }
+    }
+    
+    .instruction {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    
+    .meters {
+      display: flex;
+      justify-content: center;
+      gap: 48px;
+      padding: 16px 0;
+    }
+    
+    .meter {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    
+    .meter-label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    
+    .meter-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 24px;
+    }
+    
+    .meter-bar {
+      width: 6px;
+      background: var(--secondary);
+      border-radius: 3px;
+      transition: height 0.1s, background 0.1s;
+    }
+    
+    .meter-bar.active.low { background: var(--meter-low); }
+    .meter-bar.active.mid { background: var(--meter-mid); }
+    .meter-bar.active.high { background: var(--meter-high); }
+    
+    .recordings {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    
+    .recordings-header {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    
+    .recordings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    
+    .recording-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: var(--secondary);
+      border-radius: 8px;
+    }
+    
+    .recording-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    .recording-time {
+      font-size: 12px;
+    }
+    
+    .recording-actions {
+      display: flex;
+      gap: 4px;
+    }
+    
+    .action-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+    }
+    
+    .action-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--foreground);
+    }
+    
+    .action-btn.delete:hover {
+      color: var(--destructive);
+    }
+    
+    .action-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+    
+    .error-message {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--destructive);
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-left">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" />
+          <circle cx="12" cy="12" r="3" fill="currentColor" />
+        </svg>
+      </div>
+      <span class="title">Audio Capture</span>
+    </div>
+    <div class="status-indicators">
+      <div class="status-item">
+        <span class="status-dot" id="micDot"></span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" x2="12" y1="19" y2="22"/>
+        </svg>
+      </div>
+      <div class="status-item">
+        <span class="status-dot" id="tabDot"></span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-area">
+    <div class="timer" id="timer">00:00</div>
+    <button class="record-btn" id="recordBtn">
+      <svg id="micIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        <line x1="12" x2="12" y1="19" y2="22"/>
+      </svg>
+      <svg id="stopIcon" style="display: none;" viewBox="0 0 24 24" fill="currentColor">
+        <rect x="6" y="6" width="12" height="12" rx="2"/>
+      </svg>
+    </button>
+    <p class="instruction" id="instruction">Click to start recording</p>
+  </div>
+
+  <div class="meters">
+    <div class="meter">
+      <span class="meter-label">Microphone</span>
+      <div class="meter-bars" id="micMeter">
+        <div class="meter-bar" style="height: 8px;"></div>
+        <div class="meter-bar" style="height: 10px;"></div>
+        <div class="meter-bar" style="height: 12px;"></div>
+        <div class="meter-bar" style="height: 14px;"></div>
+        <div class="meter-bar" style="height: 16px;"></div>
+        <div class="meter-bar" style="height: 18px;"></div>
+        <div class="meter-bar" style="height: 20px;"></div>
+        <div class="meter-bar" style="height: 22px;"></div>
+      </div>
+    </div>
+    <div class="meter">
+      <span class="meter-label">Tab Audio</span>
+      <div class="meter-bars" id="tabMeter">
+        <div class="meter-bar" style="height: 8px;"></div>
+        <div class="meter-bar" style="height: 10px;"></div>
+        <div class="meter-bar" style="height: 12px;"></div>
+        <div class="meter-bar" style="height: 14px;"></div>
+        <div class="meter-bar" style="height: 16px;"></div>
+        <div class="meter-bar" style="height: 18px;"></div>
+        <div class="meter-bar" style="height: 20px;"></div>
+        <div class="meter-bar" style="height: 22px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="recordings" id="recordingsSection" style="display: none;">
+    <div class="recordings-header">Recent Recordings (<span id="recordingCount">0</span>)</div>
+    <div class="recordings-list" id="recordingsList"></div>
+  </div>
+
+  <div class="error-message" id="errorMessage" style="display: none;"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
