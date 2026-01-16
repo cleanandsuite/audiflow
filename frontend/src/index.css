@@ -89,6 +89,40 @@ code {
     }
 }
 
+/* Custom utility classes */
+@layer utilities {
+    .text-gradient-primary {
+        @apply bg-clip-text text-transparent;
+        background-image: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-glow)));
+    }
+    
+    .bg-gradient-subtle {
+        background: linear-gradient(180deg, hsl(var(--background)) 0%, hsl(var(--card)) 100%);
+    }
+    
+    .bg-gradient-card {
+        background: linear-gradient(145deg, hsl(var(--card)) 0%, hsl(var(--secondary)) 100%);
+    }
+    
+    .shadow-glow-primary {
+        box-shadow: 0 0 30px -5px hsl(var(--primary) / 0.3);
+    }
+    
+    .shadow-glow-recording {
+        box-shadow: 0 0 40px -5px hsl(var(--destructive) / 0.4);
+    }
+    
+    /* Audio meter bar animation delays */
+    .meter-bar-1 { animation-delay: 0ms; }
+    .meter-bar-2 { animation-delay: 100ms; }
+    .meter-bar-3 { animation-delay: 200ms; }
+    .meter-bar-4 { animation-delay: 150ms; }
+    .meter-bar-5 { animation-delay: 50ms; }
+    .meter-bar-6 { animation-delay: 250ms; }
+    .meter-bar-7 { animation-delay: 180ms; }
+    .meter-bar-8 { animation-delay: 80ms; }
+}
+
 @layer base {
     [data-debug-wrapper="true"] {
         display: contents !important;
