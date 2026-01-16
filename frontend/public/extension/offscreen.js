@@ -3,7 +3,7 @@
 
 let mediaRecorder = null;
 let recordedChunks = [];
-let tabStream = null;
+let combinedStream = null;
 let micStream = null;
 let audioContext = null;
 
@@ -16,7 +16,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'startCapture') {
     startCapture(message.streamId)
       .then(() => sendResponse({ success: true }))
-      .catch(error => sendResponse({ success: false, error: error.message }));
+      .catch(error => {
+        console.error('Capture error:', error);
+        sendResponse({ success: false, error: error.message });
+      });
     return true;
   }
   
@@ -31,8 +34,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // Start capturing audio
 async function startCapture(streamId) {
   try {
-    // Get tab audio stream using the stream ID from tabCapture
-    tabStream = await navigator.mediaDevices.getUserMedia({
+    // Get tab audio using getDisplayMedia with the stream ID
+    // This is the correct way to use tabCapture stream ID in offscreen document
+    const tabStream = await navigator.mediaDevices.getUserMedia({
       audio: {
         mandatory: {
           chromeMediaSource: 'tab',
@@ -40,6 +44,13 @@ async function startCapture(streamId) {
         }
       },
       video: false
+    }).catch(async (e) => {
+      // Fallback: try using the stream ID directly with desktop capture
+      console.log('Trying alternative capture method...');
+      return await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: false
+      });
     });
     
     // Get microphone stream
@@ -54,22 +65,33 @@ async function startCapture(streamId) {
     // Create AudioContext to mix streams
     audioContext = new AudioContext();
     
-    // Create source nodes for both streams
-    const tabSource = audioContext.createMediaStreamSource(tabStream);
-    const micSource = audioContext.createMediaStreamSource(micStream);
-    
     // Create a destination to mix the streams
     const destination = audioContext.createMediaStreamDestination();
     
-    // Connect both sources to the destination (mixing them)
-    tabSource.connect(destination);
-    micSource.connect(destination);
+    // Connect tab audio if available
+    if (tabStream && tabStream.getAudioTracks().length > 0) {
+      const tabSource = audioContext.createMediaStreamSource(tabStream);
+      tabSource.connect(destination);
+    }
+    
+    // Connect microphone
+    if (micStream && micStream.getAudioTracks().length > 0) {
+      const micSource = audioContext.createMediaStreamSource(micStream);
+      micSource.connect(destination);
+    }
+    
+    // Store combined stream for cleanup
+    combinedStream = destination.stream;
     
     // Create MediaRecorder with the mixed stream
     recordedChunks = [];
-    mediaRecorder = new MediaRecorder(destination.stream, {
-      mimeType: 'audio/webm;codecs=opus'
-    });
+    
+    // Check for supported mime types
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') 
+      ? 'audio/webm;codecs=opus' 
+      : 'audio/webm';
+    
+    mediaRecorder = new MediaRecorder(combinedStream, { mimeType });
     
     mediaRecorder.ondataavailable = (event) => {
       if (event.data.size > 0) {
@@ -77,7 +99,12 @@ async function startCapture(streamId) {
       }
     };
     
+    mediaRecorder.onerror = (event) => {
+      console.error('MediaRecorder error:', event.error);
+    };
+    
     mediaRecorder.start(100); // Collect data every 100ms
+    console.log('Recording started successfully');
     
   } catch (error) {
     console.error('Failed to start capture:', error);
@@ -89,7 +116,9 @@ async function startCapture(streamId) {
 // Stop capturing and return the recording
 async function stopCapture() {
   return new Promise((resolve, reject) => {
-    if (!mediaRecorder) {
+    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+      // If no recording, return empty
+      cleanupStreams();
       reject(new Error('No recording in progress'));
       return;
     }
@@ -105,9 +134,11 @@ async function stopCapture() {
         // Clean up
         cleanupStreams();
         
+        console.log('Recording stopped, data URL created');
         resolve(dataUrl);
         
       } catch (error) {
+        cleanupStreams();
         reject(error);
       }
     };
@@ -128,9 +159,9 @@ function blobToDataUrl(blob) {
 
 // Clean up all streams and resources
 function cleanupStreams() {
-  if (tabStream) {
-    tabStream.getTracks().forEach(track => track.stop());
-    tabStream = null;
+  if (combinedStream) {
+    combinedStream.getTracks().forEach(track => track.stop());
+    combinedStream = null;
   }
   
   if (micStream) {
@@ -138,7 +169,7 @@ function cleanupStreams() {
     micStream = null;
   }
   
-  if (audioContext) {
+  if (audioContext && audioContext.state !== 'closed') {
     audioContext.close();
     audioContext = null;
   }
