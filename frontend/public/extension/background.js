@@ -1,16 +1,21 @@
 // Audio Capture Extension - Background Service Worker
 // Handles tab capture, microphone access, and recording coordination
 
-let offscreenDocument = null;
 let isRecording = false;
+let currentRecordingTabId = null;
 
-// Message handler
+// Message handler from popup
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Handle messages from popup (not from offscreen)
+  if (message.target === 'offscreen') {
+    return; // Let offscreen handle its own messages
+  }
+  
   if (message.action === 'startRecording') {
     startRecording()
       .then(result => sendResponse(result))
       .catch(error => sendResponse({ success: false, error: error.message }));
-    return true; // Keep message channel open for async response
+    return true;
   }
   
   if (message.action === 'stopRecording') {
@@ -20,9 +25,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   
-  if (message.action === 'recordingComplete') {
-    // Handle recording completion from offscreen document
-    handleRecordingComplete(message.dataUrl);
+  if (message.action === 'getStatus') {
+    sendResponse({ isRecording });
     return false;
   }
 });
@@ -42,27 +46,42 @@ async function startRecording() {
     }
     
     // Check if tab URL is valid for capture
-    if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) {
-      return { success: false, error: 'Cannot capture Chrome internal pages' };
+    if (tab.url.startsWith('chrome://') || 
+        tab.url.startsWith('chrome-extension://') ||
+        tab.url.startsWith('about:')) {
+      return { success: false, error: 'Cannot capture this page. Try on a regular website.' };
     }
+    
+    currentRecordingTabId = tab.id;
     
     // Create offscreen document if it doesn't exist
     await ensureOffscreenDocument();
     
     // Get tab capture stream ID
-    const streamId = await chrome.tabCapture.getMediaStreamId({
-      targetTabId: tab.id
-    });
+    let streamId;
+    try {
+      streamId = await chrome.tabCapture.getMediaStreamId({
+        targetTabId: tab.id
+      });
+      console.log('Got stream ID:', streamId);
+    } catch (e) {
+      console.error('Failed to get stream ID:', e);
+      return { success: false, error: 'Failed to capture tab audio. Make sure the tab has audio playing.' };
+    }
     
     // Send stream ID to offscreen document to start recording
-    await chrome.runtime.sendMessage({
+    const response = await chrome.runtime.sendMessage({
       target: 'offscreen',
       action: 'startCapture',
       streamId: streamId
     });
     
-    isRecording = true;
-    return { success: true };
+    if (response && response.success) {
+      isRecording = true;
+      return { success: true };
+    } else {
+      return { success: false, error: response?.error || 'Failed to start capture' };
+    }
     
   } catch (error) {
     console.error('Failed to start recording:', error);
@@ -84,15 +103,21 @@ async function stopRecording() {
     });
     
     isRecording = false;
+    currentRecordingTabId = null;
     
-    return {
-      success: true,
-      recording: response.dataUrl
-    };
+    if (response && response.success) {
+      return {
+        success: true,
+        recording: response.dataUrl
+      };
+    } else {
+      return { success: false, error: response?.error || 'Failed to stop recording' };
+    }
     
   } catch (error) {
     console.error('Failed to stop recording:', error);
     isRecording = false;
+    currentRecordingTabId = null;
     return { success: false, error: error.message };
   }
 }
@@ -105,26 +130,30 @@ async function ensureOffscreenDocument() {
   });
   
   if (existingContexts.length > 0) {
+    console.log('Offscreen document already exists');
     return;
   }
   
   // Create offscreen document
+  console.log('Creating offscreen document...');
   await chrome.offscreen.createDocument({
     url: 'offscreen.html',
     reasons: ['USER_MEDIA', 'DISPLAY_MEDIA'],
     justification: 'Recording tab audio and microphone simultaneously'
   });
-}
-
-// Handle recording completion
-function handleRecordingComplete(dataUrl) {
-  // Store the recording data URL temporarily
-  chrome.storage.session.set({ lastRecording: dataUrl });
+  console.log('Offscreen document created');
 }
 
 // Clean up when extension is unloaded
 chrome.runtime.onSuspend.addListener(() => {
   if (isRecording) {
+    stopRecording();
+  }
+});
+
+// Handle tab updates - stop recording if the tab is closed or navigated
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === currentRecordingTabId && isRecording) {
     stopRecording();
   }
 });
