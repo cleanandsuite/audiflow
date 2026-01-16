@@ -166,6 +166,7 @@ export const ExtensionPopup = ({ className }) => {
       }
       recordings.forEach(r => URL.revokeObjectURL(r.url));
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
